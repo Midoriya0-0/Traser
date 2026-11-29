@@ -31,22 +31,27 @@
         <button class="nav-btn" data-tab="tasks">📋 Daily Tasks</button>
         <button class="nav-btn" data-tab="analytics">📈 Analytics</button>
         <button class="nav-btn" data-tab="calendar">📅 Calendar</button>
-        <button class="nav-btn" data-tab="settings">⚙️ Settings & PWA</button>
+        <button class="nav-btn" data-tab="settings">⚙️ Settings & Cloud</button>
       </nav>
     </div>
-    <div>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div id="userBadgeBox" style="display:none; font-size:0.78rem; color:var(--text-muted); padding:8px 10px; background:var(--bg-input); border:1px solid var(--border); border-radius:8px; word-break:break-all;">
+        👤 <span id="userDisplayEmail"></span>
+      </div>
       <button class="btn" style="width:100%" onclick="toggleTheme()">🌓 Switch Theme</button>
+      <button class="btn btn-primary" id="openAuthSidebarBtn" style="width:100%" onclick="openAuthModal()">🔐 Login / Cloud Sync</button>
+      <button class="btn btn-danger" id="logoutSidebarBtn" style="width:100%; display:none;" onclick="logoutFirebaseUser()">🚪 Logout</button>
     </div>
   </aside>
 
-  <main class="main-area">
+  <main class="main-area" style="padding-bottom: 85px;">
     <header class="topbar">
       <div>
         <h2 id="pageTitle">Dashboard</h2>
         <div style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;" id="todayLabel"></div>
       </div>
       <div class="topbar-actions">
-        <div class="pill"><span class="dot" id="syncDot"></span><span id="syncText">Local + Cloud Ready</span></div>
+        <div class="pill" style="cursor:pointer;" onclick="openAuthModal()"><span class="dot" id="syncDot"></span><span id="syncText">Local Mode (Click to Login)</span></div>
         <button class="btn btn-sm" onclick="toggleTheme()">🌓</button>
         <button class="btn btn-primary" onclick="openTaskModal()">+ New Task</button>
       </div>
@@ -59,6 +64,7 @@
         <div class="kpi-card"><div class="kpi-label">Completed</div><div class="kpi-val" style="color:var(--accent)" id="kpiDone">0</div></div>
         <div class="kpi-card"><div class="kpi-label">Pending</div><div class="kpi-val" style="color:var(--warning)" id="kpiPending">0</div></div>
         <div class="kpi-card"><div class="kpi-label">Overall Rate</div><div class="kpi-val" id="kpiRate">0%</div></div>
+        <div class="kpi-card"><div class="kpi-label">🔥 Current Streak</div><div class="kpi-val" style="color:#F97316;" id="kpiStreak">0 Days</div></div>
       </div>
 
       <div class="progress-grid">
@@ -99,7 +105,10 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title">📌 Today's Task Overview</div>
-          <button class="btn btn-sm" onclick="switchTab('tasks')">Manage All →</button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-sm" id="loadSampleBtn" onclick="loadSampleStarterTasks()">✨ Load Sample Tasks</button>
+            <button class="btn btn-sm" onclick="switchTab('tasks')">Manage All →</button>
+          </div>
         </div>
         <div id="dashTaskOverview"></div>
       </div>
@@ -110,7 +119,7 @@
       <div class="card">
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label style="font-size:0.84rem; font-weight:700;">Select Date:</label>
+            <label style="font-size:0.84rem; font-weight:700;">Date:</label>
             <input type="date" id="taskDateFilter" style="width:auto;" onchange="renderTasksView()" />
             <select id="taskPriorityFilter" style="width:auto;" onchange="renderTasksView()">
               <option value="ALL">All Priorities</option>
@@ -118,8 +127,12 @@
               <option value="Medium">Medium Priority</option>
               <option value="Low">Low Priority</option>
             </select>
+            <input type="text" id="taskSearchInput" placeholder="🔍 Search tasks..." style="width:180px; padding:7px 10px;" oninput="renderTasksView()" />
           </div>
-          <button class="btn btn-primary" onclick="openTaskModal()">+ Add Main Task</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="movePendingToToday()">⏩ Move Pending to Today</button>
+            <button class="btn btn-primary" onclick="openTaskModal()">+ Add Main Task</button>
+          </div>
         </div>
       </div>
 
@@ -220,10 +233,39 @@
       </div>
     </section>
 
-    <!-- 5. SETTINGS & PWA -->
+    <!-- 5. SETTINGS & CLOUD -->
     <section id="view-settings" class="view-section">
       <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">🎨 Appearance & PWA App Install</div>
+        <div class="card-title" style="margin-bottom:6px;">🔥 Firebase Multi-User Auth & Firestore Sync</div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+          Paste your Firebase Web App Config JSON below to enable <strong>Email + Password</strong> and <strong>Mobile + OTP</strong> login with private per-user cloud sync.
+        </p>
+        <div class="form-group">
+          <textarea id="firebaseConfigInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="saveFirebaseConfig()">Save & Connect Firebase</button>
+          <button class="btn" onclick="openAuthModal()">🔐 Open Login / Sign Up</button>
+          <button class="btn btn-danger" onclick="clearFirebaseConfig()">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">💾 Data Backup & Restore (JSON)</div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+          Download a backup file of all your tasks, habits, and analytics or restore from a previous backup.
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-primary" onclick="exportBackupJSON()">⬇ Download Backup (JSON)</button>
+          <label class="btn" style="cursor:pointer; margin:0;">
+            ⬆ Restore Backup
+            <input type="file" accept=".json" style="display:none;" onchange="importBackupJSON(event)" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">🎨 Appearance & PWA App Icons</div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
           <button class="btn" onclick="setTheme('dark')">🌙 Dark Navy Mode</button>
           <button class="btn" onclick="setTheme('light')">☀️ Light Mode</button>
@@ -240,21 +282,6 @@
           </div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-title" style="margin-bottom:6px;">🔥 Firebase Cloud Sync (Multi-Device Sync)</div>
-        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
-          Paste your Firebase Web App Config JSON below to enable Google Sign-In and live Firestore cloud sync across Mobile & Desktop.
-        </p>
-        <div class="form-group">
-          <textarea id="firebaseConfigInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
-        </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button class="btn btn-primary" onclick="saveFirebaseConfig()">Save & Connect Firebase</button>
-          <button class="btn" id="googleLoginBtn" style="display:none;" onclick="firebaseGoogleLogin()">Sign in with Google</button>
-          <button class="btn btn-danger" onclick="clearFirebaseConfig()">Disconnect</button>
-        </div>
-      </div>
     </section>
   </main>
 </div>
@@ -267,6 +294,60 @@
   <button class="mob-btn" data-tab="settings"><span class="ico">⚙️</span>Settings</button>
 </nav>
 
+<!-- FIREBASE AUTH MODAL (EMAIL+PASSWORD & MOBILE+OTP) -->
+<div class="modal-backdrop" id="authModal">
+  <div class="modal-box" style="max-width:420px;">
+    <div class="card-header">
+      <div class="card-title">🔐 Account Login & Cloud Sync</div>
+      <button class="btn btn-sm" onclick="closeAuthModal()">✕</button>
+    </div>
+
+    <div class="seg-group" style="width:100%; margin-bottom:14px;">
+      <button class="seg-btn active" id="authTabEmail" style="flex:1;" onclick="switchAuthTab('email')">✉️ Email + Password</button>
+      <button class="seg-btn" id="authTabPhone" style="flex:1;" onclick="switchAuthTab('phone')">📱 Mobile + OTP</button>
+    </div>
+
+    <!-- Email + Password Section -->
+    <div id="authEmailSection">
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="authEmailInput" placeholder="you@example.com" />
+      </div>
+      <div class="form-group">
+        <label>Password (min 6 characters)</label>
+        <input type="password" id="authPassInput" placeholder="••••••••" />
+      </div>
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="loginWithEmail()">Login</button>
+        <button class="btn" style="flex:1;" onclick="signupWithEmail()">Create Account</button>
+      </div>
+    </div>
+
+    <!-- Mobile + OTP Section -->
+    <div id="authPhoneSection" style="display:none;">
+      <div class="form-group">
+        <label>Mobile Number (with Country Code, e.g. +91...)</label>
+        <input type="tel" id="authPhoneInput" placeholder="+919876543210" />
+      </div>
+      <div id="recaptcha-container" style="margin-bottom:10px;"></div>
+      <button class="btn btn-primary" style="width:100%;" onclick="sendFirebasePhoneOTP()">Send SMS OTP</button>
+
+      <div id="otpVerifyBox" style="display:none; margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <div class="form-group">
+          <label>Enter 6-Digit SMS OTP</label>
+          <input type="text" id="authOtpCodeInput" maxlength="6" placeholder="123456" style="letter-spacing:3px; font-weight:700;" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;" onclick="verifyFirebasePhoneOTP()">Verify OTP & Login</button>
+      </div>
+    </div>
+
+    <p style="font-size:0.76rem; color:var(--text-muted); margin-top:14px; text-align:center;">
+      Each account gets its own isolated Firestore database (`users/uid`).
+    </p>
+  </div>
+</div>
+
+<!-- ADD / EDIT TASK MODAL -->
 <div class="modal-backdrop" id="taskModal">
   <div class="modal-box">
     <div class="card-header">
@@ -320,5 +401,6 @@
 <div class="toast" id="toast">Saved!</div>
 
 <script type="module" src="app.js"></script>
+<button class="btn btn-primary" style="position: fixed; bottom: 20px; right: 20px; z-index: 1000; padding: 12px 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);" onclick="switchTab('analytics')">Save Progress</button>
 </body>
 </html>

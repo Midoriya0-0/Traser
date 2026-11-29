@@ -1,47 +1,43 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  onSnapshot
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-const STORAGE_KEY = 'my_tracker_v2_data';
+const STORAGE_KEY = 'my_tracker_v3_data';
 const todayStr = () => new Date().toISOString().split('T')[0];
 
-const defaultData = {
+const emptyInitialData = () => ({
   habits: [
     { id: 'h1', title: 'Study 4+ Hours' },
     { id: 'h2', title: 'Coding / DSA Practice' },
     { id: 'h3', title: 'Daily Revision' },
     { id: 'h4', title: 'Workout / Exercise' }
   ],
-  habitLogs: {
-    [todayStr()]: ['h1', 'h2']
-  },
-  tasks: [
-    {
-      id: 't1', title: 'College', date: todayStr(), priority: 'High', startTime: '09:00', endTime: '13:00', notes: 'Complete lab file & assignments',
-      subtasks: [
-        { id: 's1', title: 'Mathematics', completed: true },
-        { id: 's2', title: 'Physics', completed: true },
-        { id: 's3', title: 'Programming', completed: false }
-      ]
-    },
-    {
-      id: 't2', title: 'Robotics', date: todayStr(), priority: 'Medium', startTime: '16:00', endTime: '17:30', notes: 'Simulate circuit in Wokwi',
-      subtasks: [
-        { id: 's4', title: 'Arduino', completed: true },
-        { id: 's5', title: 'C++', completed: false },
-        { id: 's6', title: 'Sensors', completed: false }
-      ]
-    },
-    {
-      id: 't3', title: 'DSA', date: todayStr(), priority: 'High', startTime: '20:00', endTime: '21:30', notes: 'Solve 3 medium problems',
-      subtasks: [
-        { id: 's7', title: 'Arrays', completed: true },
-        { id: 's8', title: 'Linked Lists', completed: false },
-        { id: 's9', title: 'Sorting', completed: false }
-      ]
-    }
-  ]
-};
+  habitLogs: {},
+  tasks: []
+});
+
+function loadInitialData() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) return JSON.parse(saved);
+  } catch (e) {
+    console.error(e);
+  }
+  return emptyInitialData();
+}
 
 window.state = {
   data: loadInitialData(),
@@ -51,31 +47,19 @@ window.state = {
   calMonth: new Date(),
   selectedCalDate: todayStr(),
   chartInstance: null,
-  db: null,
+  fbApp: null,
   auth: null,
+  db: null,
   user: null,
+  confirmationResult: null,
+  unsubscribeSnapshot: null,
   deferredPrompt: null
 };
 
-function loadInitialData() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return JSON.parse(saved);
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.toLowerCase().includes('task') && k !== STORAGE_KEY) {
-        const old = JSON.parse(localStorage.getItem(k));
-        if (Array.isArray(old) && old.length > 0) {
-          return { habits: defaultData.habits, habitLogs: {}, tasks: old };
-        }
-      }
-    }
-  } catch (e) { console.error(e); }
-  return defaultData;
-}
-
 async function persistData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+  const userKey = state.user ? `${STORAGE_KEY}_${state.user.uid}` : STORAGE_KEY;
+  localStorage.setItem(userKey, JSON.stringify(state.data));
+
   if (state.db && state.user) {
     try {
       await setDoc(doc(state.db, 'users', state.user.uid), {
@@ -83,7 +67,7 @@ async function persistData() {
         updatedAt: new Date().toISOString()
       }, { merge: true });
     } catch (err) {
-      console.error('Cloud sync error:', err);
+      console.error('Firestore sync error:', err);
     }
   }
   refreshAllViews();
@@ -93,7 +77,7 @@ function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2200);
+  setTimeout(() => t.classList.remove('show'), 2500);
 }
 
 window.switchTab = function(tab) {
@@ -102,7 +86,13 @@ window.switchTab = function(tab) {
   document.querySelectorAll('.nav-btn, .mob-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
-  const titles = { dashboard: 'Dashboard', tasks: 'Daily Tasks', analytics: 'Performance Analytics', calendar: 'Calendar', settings: 'Settings & PWA' };
+  const titles = {
+    dashboard: 'Dashboard',
+    tasks: 'Daily Tasks',
+    analytics: 'Performance Analytics',
+    calendar: 'Calendar',
+    settings: 'Settings & Cloud'
+  };
   document.getElementById('pageTitle').textContent = titles[tab] || 'MY TRACKER';
   if (tab === 'analytics') renderAnalytics();
   if (tab === 'calendar') renderCalendar();
@@ -124,6 +114,97 @@ window.toggleTheme = function() {
 const savedTheme = localStorage.getItem('my_tracker_theme');
 if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
 
+// --- SAMPLE STARTER TASKS ---
+window.loadSampleStarterTasks = function() {
+  const today = todayStr();
+  state.data.tasks.push(
+    {
+      id: 't_' + Date.now() + '_1',
+      title: 'College Study',
+      date: today,
+      priority: 'High',
+      startTime: '09:00',
+      endTime: '12:00',
+      notes: 'Complete lab file & assignments',
+      subtasks: [
+        { id: 's1', title: 'Mathematics', completed: true },
+        { id: 's2', title: 'Physics', completed: false }
+      ]
+    },
+    {
+      id: 't_' + Date.now() + '_2',
+      title: 'Coding & DSA',
+      date: today,
+      priority: 'Medium',
+      startTime: '17:00',
+      endTime: '18:30',
+      notes: 'Solve 3 practice problems',
+      subtasks: [
+        { id: 's3', title: 'Arrays & Strings', completed: true },
+        { id: 's4', title: 'Recursion', completed: false }
+      ]
+    }
+  );
+  persistData();
+  showToast('Sample tasks loaded!');
+};
+
+// --- MOVE PENDING TASKS TO TODAY ---
+window.movePendingToToday = function() {
+  const today = todayStr();
+  let movedCount = 0;
+  state.data.tasks.forEach(t => {
+    if (t.date < today) {
+      const subs = t.subtasks || [];
+      const hasPending = subs.length > 0 ? subs.some(s => !s.completed) : !t.completed;
+      if (hasPending) {
+        t.date = today;
+        movedCount++;
+      }
+    }
+  });
+  if (movedCount === 0) {
+    showToast('No past pending tasks found!');
+    return;
+  }
+  persistData();
+  showToast(`Moved ${movedCount} pending task(s) to today!`);
+};
+
+// --- JSON BACKUP EXPORT & IMPORT ---
+window.exportBackupJSON = function() {
+  const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `MY_TRACKER_Backup_${todayStr()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Backup JSON downloaded!');
+};
+
+window.importBackupJSON = function(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      if (parsed && Array.isArray(parsed.tasks) && Array.isArray(parsed.habits)) {
+        state.data = parsed;
+        persistData();
+        showToast('Backup restored successfully!');
+      } else {
+        showToast('Invalid backup file format!');
+      }
+    } catch (err) {
+      showToast('Error reading JSON file!');
+    }
+  };
+  reader.readAsText(file);
+};
+
+// --- HABITS ---
 window.addDailyHabit = function(inputId) {
   const inp = document.getElementById(inputId);
   const val = inp.value.trim();
@@ -205,9 +286,27 @@ function getDateSummary(dateStr) {
   return { date: dateStr, total, completed: completedItems, pending: pendingItems, pct };
 }
 
+function calculateCurrentStreak() {
+  let streak = 0;
+  const d = new Date();
+  for (let i = 0; i < 365; i++) {
+    const ds = d.toISOString().split('T')[0];
+    const sum = getDateSummary(ds);
+    if (sum.completed.length > 0) {
+      streak++;
+    } else if (i > 0) {
+      break;
+    }
+    d.setDate(d.getDate() - 1);
+  }
+  return streak;
+}
+
 function renderDashboard() {
   const today = todayStr();
-  document.getElementById('todayLabel').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  document.getElementById('todayLabel').textContent = new Date().toLocaleDateString('en-IN', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+  });
   renderHabitGrid('dashHabitList', today);
 
   let allDone = 0, allPending = 0;
@@ -226,6 +325,7 @@ function renderDashboard() {
   document.getElementById('kpiDone').textContent = allDone;
   document.getElementById('kpiPending').textContent = allPending;
   document.getElementById('kpiRate').textContent = overallPct + '%';
+  document.getElementById('kpiStreak').textContent = calculateCurrentStreak() + ' Days';
 
   const todaySum = getDateSummary(today);
   document.getElementById('progTodayText').textContent = todaySum.pct + '%';
@@ -248,10 +348,13 @@ function renderDashboard() {
   document.getElementById('progMonthText').textContent = mAvg + '%';
   document.getElementById('progMonthBar').style.width = mAvg + '%';
 
+  const sampleBtn = document.getElementById('loadSampleBtn');
+  if (sampleBtn) sampleBtn.style.display = state.data.tasks.length === 0 ? 'inline-flex' : 'none';
+
   const todayTasks = state.data.tasks.filter(t => t.date === today);
   const ov = document.getElementById('dashTaskOverview');
   if (todayTasks.length === 0) {
-    ov.innerHTML = `<p style="color:var(--text-muted); font-size:0.86rem;">No tasks scheduled for today. Click "+ New Task" to add one.</p>`;
+    ov.innerHTML = `<p style="color:var(--text-muted); font-size:0.86rem;">No tasks scheduled for today. Click "+ New Task" or "Load Sample Tasks" to begin.</p>`;
     return;
   }
   ov.innerHTML = todayTasks.map(t => {
@@ -283,15 +386,24 @@ function renderDashboard() {
 window.renderTasksView = function() {
   const dateVal = document.getElementById('taskDateFilter').value || todayStr();
   const prioVal = document.getElementById('taskPriorityFilter').value;
+  const searchVal = (document.getElementById('taskSearchInput')?.value || '').trim().toLowerCase();
+
   document.getElementById('habitDateBadge').textContent = dateVal;
   renderHabitGrid('tasksHabitList', dateVal);
 
   let list = state.data.tasks.filter(t => t.date === dateVal);
   if (prioVal !== 'ALL') list = list.filter(t => t.priority === prioVal);
+  if (searchVal) {
+    list = list.filter(t =>
+      t.title.toLowerCase().includes(searchVal) ||
+      (t.notes || '').toLowerCase().includes(searchVal) ||
+      (t.subtasks || []).some(s => s.title.toLowerCase().includes(searchVal))
+    );
+  }
 
   const container = document.getElementById('mainTaskContainer');
   if (list.length === 0) {
-    container.innerHTML = `<div class="card" style="text-align:center; color:var(--text-muted);">No tasks for ${dateVal}. Add a Main Task above!</div>`;
+    container.innerHTML = `<div class="card" style="text-align:center; color:var(--text-muted);">No matching tasks for ${dateVal}. Add a Main Task above!</div>`;
     return;
   }
 
@@ -435,6 +547,7 @@ window.deleteMainTask = function(taskId) {
   showToast('Task deleted');
 };
 
+// --- ANALYTICS ---
 window.setAnalyticsMode = function(mode) {
   state.analyticsMode = mode;
   ['daily', 'monthly', 'custom'].forEach(m => document.getElementById('tf-' + m).classList.toggle('active', m === mode));
@@ -575,6 +688,7 @@ function updateAnalyticsDetailPanel(dateStr) {
     : `<div style="color:var(--text-muted)">No pending items</div>`;
 }
 
+// --- CALENDAR ---
 window.changeMonth = function(delta) {
   state.calMonth.setMonth(state.calMonth.getMonth() + delta);
   renderCalendar();
@@ -620,6 +734,7 @@ window.selectCalDate = function(dStr, reRender = true) {
        ${sum.pending.map(p => `<div style="font-size:0.85rem; margin-bottom:4px;">⏳ ${p}</div>`).join('')}`;
 };
 
+// --- PWA APP ICON GENERATOR ---
 function drawAppIcon(canvas) {
   const ctx = canvas.getContext('2d');
   const s = canvas.width;
@@ -665,60 +780,152 @@ window.downloadIcon = function(size, filename) {
   link.click();
 };
 
+// --- FIREBASE AUTHENTICATION & FIRESTORE ---
+window.openAuthModal = function() {
+  document.getElementById('authModal').classList.add('open');
+};
+window.closeAuthModal = function() {
+  document.getElementById('authModal').classList.remove('open');
+};
+
+window.switchAuthTab = function(tab) {
+  document.getElementById('authTabEmail').classList.toggle('active', tab === 'email');
+  document.getElementById('authTabPhone').classList.toggle('active', tab === 'phone');
+  document.getElementById('authEmailSection').style.display = tab === 'email' ? 'block' : 'none';
+  document.getElementById('authPhoneSection').style.display = tab === 'phone' ? 'block' : 'none';
+};
+
 window.saveFirebaseConfig = function() {
   try {
     const raw = document.getElementById('firebaseConfigInput').value.trim();
     const cfg = JSON.parse(raw);
     localStorage.setItem('my_tracker_fb_cfg', JSON.stringify(cfg));
     initFirebase(cfg);
-    showToast('Firebase config saved!');
+    showToast('Firebase connected! Now you can login.');
   } catch (e) {
-    showToast('Invalid JSON format!');
+    showToast('Invalid Firebase JSON config!');
   }
 };
 
 window.clearFirebaseConfig = function() {
   localStorage.removeItem('my_tracker_fb_cfg');
   document.getElementById('firebaseConfigInput').value = '';
-  document.getElementById('syncText').textContent = 'Local Storage Active';
-  showToast('Disconnected Firebase');
+  document.getElementById('syncText').textContent = 'Local Mode (Click to Login)';
+  showToast('Firebase disconnected');
 };
 
 function initFirebase(cfg) {
   try {
-    const app = initializeApp(cfg);
-    state.auth = getAuth(app);
-    state.db = getFirestore(app);
-    document.getElementById('googleLoginBtn').style.display = 'inline-flex';
+    state.fbApp = initializeApp(cfg);
+    state.auth = getAuth(state.fbApp);
+    state.db = getFirestore(state.fbApp);
 
     onAuthStateChanged(state.auth, (user) => {
       state.user = user;
+      if (state.unsubscribeSnapshot) {
+        state.unsubscribeSnapshot();
+        state.unsubscribeSnapshot = null;
+      }
+
       if (user) {
-        document.getElementById('syncText').textContent = 'Cloud Synced (' + user.email.split('@')[0] + ')';
-        onSnapshot(doc(state.db, 'users', user.uid), (snap) => {
+        const label = user.email || user.phoneNumber || 'Cloud User';
+        document.getElementById('syncText').textContent = 'Synced: ' + label;
+        document.getElementById('userBadgeBox').style.display = 'block';
+        document.getElementById('userDisplayEmail').textContent = label;
+        document.getElementById('openAuthSidebarBtn').style.display = 'none';
+        document.getElementById('logoutSidebarBtn').style.display = 'block';
+
+        const localUserSaved = localStorage.getItem(`${STORAGE_KEY}_${user.uid}`);
+        state.data = localUserSaved ? JSON.parse(localUserSaved) : emptyInitialData();
+        refreshAllViews();
+
+        state.unsubscribeSnapshot = onSnapshot(doc(state.db, 'users', user.uid), (snap) => {
           if (snap.exists() && snap.data().trackerData) {
             state.data = snap.data().trackerData;
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+            localStorage.setItem(`${STORAGE_KEY}_${user.uid}`, JSON.stringify(state.data));
             refreshAllViews();
           } else {
             persistData();
           }
         });
+      } else {
+        document.getElementById('syncText').textContent = 'Local Mode (Click to Login)';
+        document.getElementById('userBadgeBox').style.display = 'none';
+        document.getElementById('openAuthSidebarBtn').style.display = 'block';
+        document.getElementById('logoutSidebarBtn').style.display = 'none';
+        state.data = loadInitialData();
+        refreshAllViews();
       }
     });
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error('Firebase init error:', e);
+    showToast('Firebase init error: ' + e.message);
+  }
 }
 
-window.firebaseGoogleLogin = async function() {
-  if (!state.auth) return;
+window.loginWithEmail = async function() {
+  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  const email = document.getElementById('authEmailInput').value.trim();
+  const pass = document.getElementById('authPassInput').value;
+  if (!email || !pass) { showToast('Enter email and password!'); return; }
   try {
-    await signInWithPopup(state.auth, new GoogleAuthProvider());
-    showToast('Signed in to Firebase!');
+    await signInWithEmailAndPassword(state.auth, email, pass);
+    closeAuthModal();
+    showToast('Logged in successfully!');
   } catch (e) {
-    showToast('Sign-in failed: ' + e.message);
+    showToast('Login failed: ' + e.message);
   }
 };
 
+window.signupWithEmail = async function() {
+  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  const email = document.getElementById('authEmailInput').value.trim();
+  const pass = document.getElementById('authPassInput').value;
+  if (!email || pass.length < 6) { showToast('Enter valid email & 6+ char password!'); return; }
+  try {
+    await createUserWithEmailAndPassword(state.auth, email, pass);
+    closeAuthModal();
+    showToast('Account created & logged in!');
+  } catch (e) {
+    showToast('Sign-up failed: ' + e.message);
+  }
+};
+
+window.sendFirebasePhoneOTP = async function() {
+  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  const phone = document.getElementById('authPhoneInput').value.trim();
+  if (!phone.startsWith('+')) { showToast('Include country code, e.g. +919876543210'); return; }
+  try {
+    if (!window.recaptchaVerifier) {
+      window.recaptchaVerifier = new RecaptchaVerifier(state.auth, 'recaptcha-container', { size: 'normal' });
+    }
+    state.confirmationResult = await signInWithPhoneNumber(state.auth, phone, window.recaptchaVerifier);
+    document.getElementById('otpVerifyBox').style.display = 'block';
+    showToast('SMS OTP sent to ' + phone);
+  } catch (e) {
+    showToast('OTP Error: ' + e.message);
+  }
+};
+
+window.verifyFirebasePhoneOTP = async function() {
+  const code = document.getElementById('authOtpCodeInput').value.trim();
+  if (!state.confirmationResult || !code) { showToast('Enter the 6-digit OTP!'); return; }
+  try {
+    await state.confirmationResult.confirm(code);
+    closeAuthModal();
+    showToast('Mobile verified & logged in!');
+  } catch (e) {
+    showToast('Invalid OTP: ' + e.message);
+  }
+};
+
+window.logoutFirebaseUser = async function() {
+  if (!state.auth) return;
+  await signOut(state.auth);
+  showToast('Logged out safely');
+};
+
+// --- PWA & INIT ---
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
