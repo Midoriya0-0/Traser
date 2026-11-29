@@ -16,6 +16,16 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const STORAGE_KEY = 'my_tracker_v3_data';
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyAP--3idGqjgM12JZg8fi2BLY9WM2yJH7E",
+  authDomain: "traser-d47bb.firebaseapp.com",
+  projectId: "traser-d47bb",
+  storageBucket: "traser-d47bb.firebasestorage.app",
+  messagingSenderId: "957268336110",
+  appId: "1:957268336110:web:835737ed942bf9baf342ff",
+  measurementId: "G-RWZP2SL73X"
+};
 const todayStr = () => new Date().toISOString().split('T')[0];
 
 const emptyInitialData = () => ({
