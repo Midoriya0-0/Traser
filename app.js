@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -16,8 +16,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const STORAGE_KEY = 'my_tracker_v3_data';
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
+
+const defaultFirebaseConfig = {
   apiKey: "AIzaSyAP--3idGqjgM12JZg8fi2BLY9WM2yJH7E",
   authDomain: "traser-d47bb.firebaseapp.com",
   projectId: "traser-d47bb",
@@ -26,10 +26,7 @@ const firebaseConfig = {
   appId: "1:957268336110:web:835737ed942bf9baf342ff",
   measurementId: "G-RWZP2SL73X"
 };
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
+
 const todayStr = () => new Date().toISOString().split('T')[0];
 
 const emptyInitialData = () => ({
@@ -89,9 +86,10 @@ async function persistData() {
 
 function showToast(msg) {
   const t = document.getElementById('toast');
+  if (!t) return;
   t.textContent = msg;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2500);
+  setTimeout(() => t.classList.remove('show'), 3000);
 }
 
 window.switchTab = function(tab) {
@@ -824,13 +822,13 @@ window.saveFirebaseConfig = function() {
 window.clearFirebaseConfig = function() {
   localStorage.removeItem('my_tracker_fb_cfg');
   document.getElementById('firebaseConfigInput').value = '';
-  document.getElementById('syncText').textContent = 'Local Mode (Click to Login)';
-  showToast('Firebase disconnected');
+  initFirebase(defaultFirebaseConfig);
+  showToast('Reset to default Firebase config');
 };
 
 function initFirebase(cfg) {
   try {
-    state.fbApp = initializeApp(cfg);
+    state.fbApp = getApps().length ? getApps()[0] : initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
     state.db = getFirestore(state.fbApp);
 
@@ -878,7 +876,7 @@ function initFirebase(cfg) {
 }
 
 window.loginWithEmail = async function() {
-  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  if (!state.auth) initFirebase(defaultFirebaseConfig);
   const email = document.getElementById('authEmailInput').value.trim();
   const pass = document.getElementById('authPassInput').value;
   if (!email || !pass) { showToast('Enter email and password!'); return; }
@@ -892,7 +890,7 @@ window.loginWithEmail = async function() {
 };
 
 window.signupWithEmail = async function() {
-  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  if (!state.auth) initFirebase(defaultFirebaseConfig);
   const email = document.getElementById('authEmailInput').value.trim();
   const pass = document.getElementById('authPassInput').value;
   if (!email || pass.length < 6) { showToast('Enter valid email & 6+ char password!'); return; }
@@ -906,18 +904,25 @@ window.signupWithEmail = async function() {
 };
 
 window.sendFirebasePhoneOTP = async function() {
-  if (!state.auth) { showToast('Please paste Firebase Config in Settings first!'); return; }
+  if (!state.auth) initFirebase(defaultFirebaseConfig);
   const phone = document.getElementById('authPhoneInput').value.trim();
   if (!phone.startsWith('+')) { showToast('Include country code, e.g. +919876543210'); return; }
   try {
     if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(state.auth, 'recaptcha-container', { size: 'normal' });
+      window.recaptchaVerifier = new RecaptchaVerifier(state.auth, 'recaptcha-container', {
+        size: 'normal'
+      });
     }
     state.confirmationResult = await signInWithPhoneNumber(state.auth, phone, window.recaptchaVerifier);
     document.getElementById('otpVerifyBox').style.display = 'block';
     showToast('SMS OTP sent to ' + phone);
   } catch (e) {
+    console.error('OTP Error:', e);
     showToast('OTP Error: ' + e.message);
+    if (window.recaptchaVerifier) {
+      window.recaptchaVerifier.clear();
+      window.recaptchaVerifier = null;
+    }
   }
 };
 
@@ -973,6 +978,8 @@ const savedFb = localStorage.getItem('my_tracker_fb_cfg');
 if (savedFb) {
   document.getElementById('firebaseConfigInput').value = savedFb;
   initFirebase(JSON.parse(savedFb));
+} else {
+  initFirebase(defaultFirebaseConfig);
 }
 
 refreshAllViews();
