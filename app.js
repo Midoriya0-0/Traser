@@ -26,6 +26,10 @@ const firebaseConfig = {
   appId: "1:957268336110:web:835737ed942bf9baf342ff",
   measurementId: "G-RWZP2SL73X"
 };
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
 const todayStr = () => new Date().toISOString().split('T')[0];
 
 const emptyInitialData = () => ({
