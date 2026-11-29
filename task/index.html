@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MY TRACKER" />
+  <title>MY TRACKER — Productivity & Analytics</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <div class="brand-icon">✓</div>
+        <div>
+          <h1>MY TRACKER</h1>
+          <span>Productivity & Analytics</span>
+        </div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="dashboard">🏠 Dashboard</button>
+        <button class="nav-btn" data-tab="tasks">📋 Daily Tasks</button>
+        <button class="nav-btn" data-tab="analytics">📈 Analytics</button>
+        <button class="nav-btn" data-tab="calendar">📅 Calendar</button>
+        <button class="nav-btn" data-tab="settings">⚙️ Settings & PWA</button>
+      </nav>
+    </div>
+    <div>
+      <button class="btn" style="width:100%" onclick="toggleTheme()">🌓 Switch Theme</button>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">Dashboard</h2>
+        <div style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;" id="todayLabel"></div>
+      </div>
+      <div class="topbar-actions">
+        <div class="pill"><span class="dot" id="syncDot"></span><span id="syncText">Local + Cloud Ready</span></div>
+        <button class="btn btn-sm" onclick="toggleTheme()">🌓</button>
+        <button class="btn btn-primary" onclick="openTaskModal()">+ New Task</button>
+      </div>
+    </header>
+
+    <!-- 1. DASHBOARD -->
+    <section id="view-dashboard" class="view-section active">
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Total Items</div><div class="kpi-val" id="kpiTotal">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Completed</div><div class="kpi-val" style="color:var(--accent)" id="kpiDone">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pending</div><div class="kpi-val" style="color:var(--warning)" id="kpiPending">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Overall Rate</div><div class="kpi-val" id="kpiRate">0%</div></div>
+      </div>
+
+      <div class="progress-grid">
+        <div class="card" style="margin:0">
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; font-weight:700;">
+            <span>Today's Progress</span><span id="progTodayText">0%</span>
+          </div>
+          <div class="prog-bar-bg"><div class="prog-bar-fill" id="progTodayBar" style="width:0%"></div></div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; font-weight:700;">
+            <span>7-Day Rolling</span><span id="progWeekText">0%</span>
+          </div>
+          <div class="prog-bar-bg"><div class="prog-bar-fill" id="progWeekBar" style="width:0%"></div></div>
+        </div>
+        <div class="card" style="margin:0">
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; font-weight:700;">
+            <span>30-Day Monthly</span><span id="progMonthText">0%</span>
+          </div>
+          <div class="prog-bar-bg"><div class="prog-bar-fill" id="progMonthBar" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">☑️ Daily Checkboxes (Routine Check-in)</div>
+            <div style="font-size:0.78rem; color:var(--text-muted)">Daily habits tracked separately for each date</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="newHabitInputDash" placeholder="Add daily checkbox..." style="width:190px; padding:7px 10px;" />
+            <button class="btn btn-primary btn-sm" onclick="addDailyHabit('newHabitInputDash')">+ Add</button>
+          </div>
+        </div>
+        <div class="checkin-list" id="dashHabitList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📌 Today's Task Overview</div>
+          <button class="btn btn-sm" onclick="switchTab('tasks')">Manage All →</button>
+        </div>
+        <div id="dashTaskOverview"></div>
+      </div>
+    </section>
+
+    <!-- 2. DAILY TASKS -->
+    <section id="view-tasks" class="view-section">
+      <div class="card">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label style="font-size:0.84rem; font-weight:700;">Select Date:</label>
+            <input type="date" id="taskDateFilter" style="width:auto;" onchange="renderTasksView()" />
+            <select id="taskPriorityFilter" style="width:auto;" onchange="renderTasksView()">
+              <option value="ALL">All Priorities</option>
+              <option value="High">High Priority</option>
+              <option value="Medium">Medium Priority</option>
+              <option value="Low">Low Priority</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="openTaskModal()">+ Add Main Task</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">☑️ Daily Checkboxes for <span id="habitDateBadge"></span></div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="newHabitInputTasks" placeholder="New daily checkbox..." style="width:185px; padding:7px 10px;" />
+            <button class="btn btn-primary btn-sm" onclick="addDailyHabit('newHabitInputTasks')">+ Add</button>
+          </div>
+        </div>
+        <div class="checkin-list" id="tasksHabitList"></div>
+      </div>
+
+      <div id="mainTaskContainer"></div>
+    </section>
+
+    <!-- 3. ANALYTICS -->
+    <section id="view-analytics" class="view-section">
+      <div class="card">
+        <div class="card-header">
+          <div class="seg-group">
+            <button class="seg-btn active" id="tf-daily" onclick="setAnalyticsMode('daily')">Daily</button>
+            <button class="seg-btn" id="tf-monthly" onclick="setAnalyticsMode('monthly')">Monthly</button>
+            <button class="seg-btn" id="tf-custom" onclick="setAnalyticsMode('custom')">Custom</button>
+          </div>
+
+          <div id="customControls" style="display:none; gap:10px; align-items:center; flex-wrap:wrap;">
+            <div class="seg-group">
+              <button class="seg-btn active" id="cm-range" onclick="setCustomSubMode('range')">From – To</button>
+              <button class="seg-btn" id="cm-fixed" onclick="setCustomSubMode('fixed')">Fixed Date</button>
+            </div>
+            <div id="rangeInputs" style="display:flex; gap:6px; align-items:center;">
+              <input type="date" id="customFrom" style="width:auto;" onchange="renderAnalytics()" />
+              <span style="font-size:0.8rem; color:var(--text-muted)">to</span>
+              <input type="date" id="customTo" style="width:auto;" onchange="renderAnalytics()" />
+            </div>
+            <div id="fixedInput" style="display:none;">
+              <input type="date" id="customFixed" style="width:auto;" onchange="renderAnalytics()" />
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom:0;">
+          <div class="kpi-card"><div class="kpi-label">Avg Completion</div><div class="kpi-val" id="anAvg">0%</div></div>
+          <div class="kpi-card"><div class="kpi-label">Best Day</div><div class="kpi-val" style="font-size:1.1rem; color:var(--accent)" id="anBest">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Recorded Days</div><div class="kpi-val" id="anDays">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Done / Pending</div><div class="kpi-val" style="font-size:1.25rem;" id="anRatio">0 / 0</div></div>
+        </div>
+      </div>
+
+      <div class="analytics-layout">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title" id="chartTitle">Daily Performance Breakdown</div>
+            <span style="font-size:0.76rem; color:var(--text-muted)">Tap any bar to inspect date</span>
+          </div>
+          <div class="chart-box"><canvas id="perfChart"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div style="font-size:0.75rem; color:var(--text-muted); font-weight:700;">SELECTED DATE</div>
+              <div class="card-title" id="detailDateTitle">—</div>
+            </div>
+            <div class="pill" style="color:var(--accent); font-weight:800;" id="detailDateRate">0%</div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <div style="font-size:0.78rem; font-weight:700; color:var(--accent); margin-bottom:6px;">✅ COMPLETED</div>
+            <div id="detailCompletedList" style="font-size:0.85rem; display:flex; flex-direction:column; gap:5px;"></div>
+          </div>
+          <div>
+            <div style="font-size:0.78rem; font-weight:700; color:var(--warning); margin-bottom:6px;">⏳ PENDING</div>
+            <div id="detailPendingList" style="font-size:0.85rem; display:flex; flex-direction:column; gap:5px;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. CALENDAR -->
+    <section id="view-calendar" class="view-section">
+      <div class="card">
+        <div class="card-header">
+          <button class="btn btn-sm" onclick="changeMonth(-1)">◀ Prev</button>
+          <div class="card-title" id="calMonthLabel">November 2026</div>
+          <button class="btn btn-sm" onclick="changeMonth(1)">Next ▶</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Tasks on <span id="calSelectedLabel"></span></div>
+          <button class="btn btn-primary btn-sm" onclick="openTaskModal(state.selectedCalDate)">+ Add Task Here</button>
+        </div>
+        <div id="calDayDetails"></div>
+      </div>
+    </section>
+
+    <!-- 5. SETTINGS & PWA -->
+    <section id="view-settings" class="view-section">
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">🎨 Appearance & PWA App Install</div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+          <button class="btn" onclick="setTheme('dark')">🌙 Dark Navy Mode</button>
+          <button class="btn" onclick="setTheme('light')">☀️ Light Mode</button>
+          <button class="btn btn-primary" id="installPwaBtn" style="display:none;" onclick="installPWA()">📲 Install MY TRACKER App</button>
+        </div>
+        <div style="border-top:1px solid var(--border); padding-top:14px;">
+          <div style="font-size:0.88rem; font-weight:700; margin-bottom:8px;">🖼️ Download Official PWA App Icons</div>
+          <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:10px;">Download these PNG icons and place them in your root folder alongside <code>manifest.json</code>:</p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <canvas id="iconPreviewCanvas" width="72" height="72" style="border-radius:16px; border:1px solid var(--border);"></canvas>
+            <button class="btn btn-sm" onclick="downloadIcon(192, 'icon-192.png')">⬇ icon-192.png</button>
+            <button class="btn btn-sm" onclick="downloadIcon(512, 'icon-512.png')">⬇ icon-512.png</button>
+            <button class="btn btn-sm" onclick="downloadIcon(180, 'apple-touch-icon.png')">⬇ apple-touch-icon.png</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">🔥 Firebase Cloud Sync (Multi-Device Sync)</div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+          Paste your Firebase Web App Config JSON below to enable Google Sign-In and live Firestore cloud sync across Mobile & Desktop.
+        </p>
+        <div class="form-group">
+          <textarea id="firebaseConfigInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="saveFirebaseConfig()">Save & Connect Firebase</button>
+          <button class="btn" id="googleLoginBtn" style="display:none;" onclick="firebaseGoogleLogin()">Sign in with Google</button>
+          <button class="btn btn-danger" onclick="clearFirebaseConfig()">Disconnect</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="mobile-nav">
+  <button class="mob-btn active" data-tab="dashboard"><span class="ico">🏠</span>Home</button>
+  <button class="mob-btn" data-tab="tasks"><span class="ico">📋</span>Tasks</button>
+  <button class="mob-btn" data-tab="analytics"><span class="ico">📈</span>Analytics</button>
+  <button class="mob-btn" data-tab="calendar"><span class="ico">📅</span>Calendar</button>
+  <button class="mob-btn" data-tab="settings"><span class="ico">⚙️</span>Settings</button>
+</nav>
+
+<div class="modal-backdrop" id="taskModal">
+  <div class="modal-box">
+    <div class="card-header">
+      <div class="card-title" id="modalTitle">Add Main Task</div>
+      <button class="btn btn-sm" onclick="closeTaskModal()">✕</button>
+    </div>
+    <input type="hidden" id="editTaskId" />
+    <div class="form-group">
+      <label>Main Task Title (e.g. College, Robotics, DSA)</label>
+      <input type="text" id="taskTitleInput" placeholder="Enter main task name" />
+    </div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="form-group">
+        <label>Date</label>
+        <input type="date" id="taskDateInput" />
+      </div>
+      <div class="form-group">
+        <label>Priority</label>
+        <select id="taskPriorityInput">
+          <option value="High">High</option>
+          <option value="Medium" selected>Medium</option>
+          <option value="Low">Low</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="form-group">
+        <label>Start Time (Optional)</label>
+        <input type="time" id="taskStartInput" />
+      </div>
+      <div class="form-group">
+        <label>End Time (Optional)</label>
+        <input type="time" id="taskEndInput" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Subtasks (Comma separated, e.g. Mathematics, Physics, Programming)</label>
+      <input type="text" id="taskSubtasksInput" placeholder="Subtask 1, Subtask 2, Subtask 3" />
+    </div>
+    <div class="form-group">
+      <label>Notes (Optional)</label>
+      <textarea id="taskNotesInput" rows="2" placeholder="Important formulas, chapters, or goals..."></textarea>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:14px;">
+      <button class="btn" onclick="closeTaskModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveTaskFromModal()">Save Task</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">Saved!</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
